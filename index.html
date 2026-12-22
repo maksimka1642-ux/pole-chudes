@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Христианское Поле чудес — Минималистичное табло</title>
+  <style>
+    :root {
+      --bg: #071636;
+      --frame: #102a63;
+      --cell-bg: #dce6f5;
+      --cell-closed: #0a248f;
+      --cell-open: #ffffff;
+      --ink-dark: #0a248f;
+      --ink-light: #e6eefc;
+      --muted: #8aa2c9;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink-light);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 48px 64px;
+    }
+    .counters {
+      position: fixed;
+      top: 14px;
+      left: 18px;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      user-select: none;
+    }
+    .host-trigger {
+      position: fixed;
+      top: 10px;
+      right: 14px;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid rgba(138, 162, 201, 0.25);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      opacity: 0.35;
+      transition: opacity 0.2s ease;
+    }
+    .host-trigger:hover { opacity: 1; }
+    .board-frame {
+      border: 1.5px solid var(--frame);
+      padding: 10px;
+      background: #081b44;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(16, minmax(28px, 52px));
+      gap: 4px;
+    }
+    .tile {
+      aspect-ratio: 1 / 1;
+      background: var(--cell-bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: clamp(18px, 2.4vw, 32px);
+      color: var(--ink-dark);
+      transform-style: preserve-3d;
+      transition: transform 0.28s ease, background-color 0.28s ease;
+    }
+    .tile.closed {
+      background: var(--cell-closed);
+      color: transparent;
+    }
+    .tile.open {
+      background: var(--cell-open);
+      transform: rotateY(360deg);
+    }
+    .question {
+      margin-top: 28px;
+      max-width: 1100px;
+      text-align: center;
+      font-size: clamp(20px, 2.3vw, 34px);
+      line-height: 1.35;
+      color: var(--ink-light);
+    }
+    .hint {
+      margin-top: 10px;
+      max-width: 960px;
+      text-align: center;
+      font-size: clamp(14px, 1.4vw, 20px);
+      color: var(--muted);
+      display: none;
+    }
+    .hint.visible { display: block; }
+    .host-drawer {
+      position: fixed;
+      right: 0;
+      top: 0;
+      width: min(420px, 94vw);
+      height: 100%;
+      background: #0b1f4a;
+      border-left: 1px solid #1d3c7a;
+      padding: 18px;
+      overflow-y: auto;
+      display: none;
+      z-index: 20;
+    }
+    .host-drawer.open { display: block; }
+    .host-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .btn {
+      background: #13316e;
+      color: #fff;
+      border: 1px solid #2b54a8;
+      border-radius: 6px;
+      padding: 7px 11px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn.used-ok { background: #195c3b; border-color: #2c8a5b; }
+    .btn.used-bad { background: #3b2230; border-color: #69394d; opacity: 0.65; }
+    .kbd {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      gap: 5px;
+      margin-top: 10px;
+    }
+    select {
+      width: 100%;
+      padding: 8px;
+      background: #071636;
+      color: #fff;
+      border: 1px solid #2b54a8;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+    .meta { font-size: 13px; color: #b7c8e6; margin-bottom: 10px; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="counters" id="counters">Раунд 1 · Открыто 0/0 · Ошибок 0</div>
+  <button class="host-trigger" id="toggleHost" type="button">Ведущий (H)</button>
+
+  <main class="stage">
+    <div class="board-frame">
+      <div class="grid" id="grid"></div>
+    </div>
+    <div class="question" id="question"></div>
+    <div class="hint" id="hint"></div>
+  </main>
+
+  <aside class="host-drawer" id="hostDrawer">
+    <div class="host-row">
+      <button class="btn" id="prevWord" type="button">Назад</button>
+      <button class="btn" id="nextWord" type="button">Следующее</button>
+      <button class="btn" id="toggleHint" type="button">Подсказка на экран</button>
+      <button class="btn" id="revealAll" type="button">Открыть слово</button>
+    </div>
+    <select id="wordSelect"></select>
+    <div class="meta" id="hostMeta"></div>
+    <div class="kbd" id="kbd"></div>
+  </aside>
+
+  <script>
+    const WORDS = [
+      { word: "ВИФЛЕЕМ", category: "Место", question: "В каком городе родился Иисус Христос?", hint: "Город Давида в Иудее (Мих. 5:2)." },
+      { word: "ГОЛГОФА", category: "Место", question: "Холм распятия Иисуса Христа за пределами Иерусалима.", hint: "На арамейском означает «Лобное место»." },
+      { word: "АКЕЛДАМА", category: "Место", question: "Название «земли крови», купленной на тридцать сребреников.", hint: "Упоминается в Деяниях 1:19." },
+      { word: "ПАРУСИЯ", category: "Понятие", question: "Греческий термин для второго пришествия Христа.", hint: "Буквально «присутствие» или «прибытие»." },
+      { word: "УМИЛОСТИВЛЕНИЕ", category: "Действие", question: "Богословский термин о покрытии греха жертвой Христа.", hint: "Рим. 3:25, 1 Ин. 2:2." },
+      { word: "МЕЛХИСЕДЕК", category: "Имя", question: "Царь Салима и священник Бога Всевышнего без родословия.", hint: "Встретил Авраама в Бытие 14." }
+    ];
+    const ALPHABET = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ".split("");
+    const COLS = 16, ROWS = 5;
+
+    let state = { index: 0, round: 1, opened: [], wrong: 0, showHint: false };
+    try {
+      const saved = JSON.parse(localStorage.getItem("cfw_minimal_v1") || "null");
+      if (saved && Array.isArray(saved.opened)) state = { ...state, ...saved };
+    } catch (_) {}
+
+    const gridEl = document.getElementById("grid");
+    const qEl = document.getElementById("question");
+    const hintEl = document.getElementById("hint");
+    const countersEl = document.getElementById("counters");
+    const hostDrawer = document.getElementById("hostDrawer");
+    const wordSelect = document.getElementById("wordSelect");
+    const hostMeta = document.getElementById("hostMeta");
+    const kbdEl = document.getElementById("kbd");
+
+    WORDS.forEach((item, i) => {
+      const opt = document.createElement("option");
+      opt.value = i;
+      opt.textContent = `${i + 1}. ${item.word} (${item.category})`;
+      wordSelect.appendChild(opt);
+    });
+
+    function save() {
+      try { localStorage.setItem("cfw_minimal_v1", JSON.stringify(state)); } catch (_) {}
+    }
+
+    function getTargetPositions(word) {
+      const chars = word.split("");
+      const startCol = Math.max(0, Math.floor((COLS - chars.length) / 2));
+      const row = 2;
+      const map = new Map();
+      chars.forEach((ch, i) => {
+        if (startCol + i < COLS) map.set(row * COLS + startCol + i, ch);
+      });
+      return map;
+    }
+
+    function render() {
+      const item = WORDS[state.index];
+      wordSelect.value = state.index;
+      qEl.textContent = item.question;
+      hintEl.textContent = item.hint;
+      hintEl.classList.toggle("visible", state.showHint);
+
+      const targetMap = getTargetPositions(item.word);
+      const uniqueLetters = [...new Set(item.word.split(""))];
+      const openedLettersCount = uniqueLetters.filter(l => state.opened.includes(l)).length;
+
+      gridEl.innerHTML = "";
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const idx = r * COLS + c;
+          const tile = document.createElement("div");
+          tile.className = "tile";
+          if (targetMap.has(idx)) {
+            const ch = targetMap.get(idx);
+            if (state.opened.includes(ch)) {
+              tile.textContent = ch;
+              tile.classList.add("open");
+            } else {
+              tile.classList.add("closed");
+            }
+          }
+          gridEl.appendChild(tile);
+        }
+      }
+
+      countersEl.textContent = `Раунд ${state.round} · Букв ${openedLettersCount}/${uniqueLetters.length} · Ошибок ${state.wrong}`;
+      hostMeta.innerHTML = `<b>Ответ:</b> ${item.word}<br><b>Категория:</b> ${item.category}<br><b>Подсказка:</b> ${item.hint}`;
+
+      kbdEl.innerHTML = "";
+      ALPHABET.forEach(letter => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn";
+        btn.textContent = letter;
+        if (state.opened.includes(letter)) {
+          btn.classList.add(item.word.includes(letter) ? "used-ok" : "used-bad");
+        }
+        btn.addEventListener("click", () => guessLetter(letter));
+        kbdEl.appendChild(btn);
+      });
+      save();
+    }
+
+    function guessLetter(letter) {
+      if (state.opened.includes(letter)) return;
+      state.opened.push(letter);
+      if (!WORDS[state.index].word.includes(letter)) state.wrong += 1;
+      render();
+    }
+
+    function setRound(newIndex) {
+      state.index = (newIndex + WORDS.length) % WORDS.length;
+      state.round += 1;
+      state.opened = [];
+      state.wrong = 0;
+      state.showHint = false;
+      render();
+    }
+
+    document.getElementById("toggleHost").addEventListener("click", () => hostDrawer.classList.toggle("open"));
+    document.getElementById("prevWord").addEventListener("click", () => setRound(state.index - 1));
+    document.getElementById("nextWord").addEventListener("click", () => setRound(state.index + 1));
+    document.getElementById("toggleHint").addEventListener("click", () => { state.showHint = !state.showHint; render(); });
+    document.getElementById("revealAll").addEventListener("click", () => {
+      state.opened = [...new Set([...state.opened, ...WORDS[state.index].word.split("")])];
+      render();
+    });
+    wordSelect.addEventListener("change", e => setRound(Number(e.target.value)));
+    window.addEventListener("keydown", e => {
+      if (e.key.toLowerCase() === "h") hostDrawer.classList.toggle("open");
+      const upper = e.key.toUpperCase();
+      if (ALPHABET.includes(upper)) guessLetter(upper);
+    });
+
+    render();
+  </script>
+</body>
+</html>
